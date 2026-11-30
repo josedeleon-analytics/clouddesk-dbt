@@ -1,0 +1,28 @@
+name: 'clouddesk'
+version: '1.0.0'
+config-version: 2
+
+profile: 'default'
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+clean-targets: ["target", "dbt_packages"]
+
+# Raw CSVs are loaded with `dbt seed` into their own schema (<your_schema>_raw).
+# Staging models then read them ONLY through {{ source('raw', ...) }}.
+seeds:
+  clouddesk:
+    +schema: raw
+
+models:
+  clouddesk:
+    staging:
+      +materialized: view      # cleaning only, no storage cost
+    intermediate:
+      +materialized: view      # reshaping; a view (not ephemeral) so it can be tested and inspected
+    marts:
+      +materialized: table     # query-ready star schema for BI

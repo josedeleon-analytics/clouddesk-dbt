@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: raw
+    description: "CloudDesk raw CSV extracts, loaded unchanged with `dbt seed` (Bronze layer)."
+    schema: "{{ target.schema }}_raw"   # change this line if your raw tables live elsewhere
+    tables:
+      - name: accounts
+        description: "One row per customer account."
+      - name: subscriptions
+        description: "One row per subscription. plan, seats, mrr and status change over time."
+      - name: users
+        description: "One row per user seat inside an account."
+      - name: tickets
+        description: "One row per support ticket."

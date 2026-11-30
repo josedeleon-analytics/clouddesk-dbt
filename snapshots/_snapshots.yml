@@ -1,0 +1,12 @@
+version: 2
+
+snapshots:
+  - name: snap_subscriptions
+    description: >
+      SCD Type 2 history of plan, seats, MRR and status per subscription.
+      Current version: dbt_valid_to IS NULL.
+      Strategy: check on plan_name, seat_count, mrr_amount, subscription_status.
+      Reason: updated_at is unreliable in this source (8 of 70 rows have updated_at earlier
+      than started_at), so the timestamp strategy could miss or misorder changes.
+      Exactly one current row per subscription is enforced by
+      tests/assert_one_current_version_per_subscription.sql.

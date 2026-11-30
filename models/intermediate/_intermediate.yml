@@ -1,0 +1,23 @@
+version: 2
+
+models:
+
+  - name: int_tickets_enriched
+    description: >
+      Grain: one row per ticket. Adds is_closed, resolution_hours, opened/closed dates and
+      priority_rank on top of stg_tickets.
+
+  - name: int_accounts_rollup
+    description: >
+      Grain: one row per account. Subscriptions and users are aggregated to account level
+      first, then LEFT JOINed onto accounts.
+    columns:
+      - name: account_id
+        description: >
+          [unique] WHY: this is the grain check after two one-to-many joins (subscriptions and
+          users). BREAKS: if someone later joins the raw subscription or user rows instead of
+          the aggregated CTEs, each account multiplies by (subs x users) and every measure in
+          dim_account (active_mrr, active_seats, user_count) is inflated. This test catches
+          that fan-out here, before it reaches the mart.
+        data_tests:
+          - unique
