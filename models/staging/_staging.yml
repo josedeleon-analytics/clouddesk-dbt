@@ -67,11 +67,10 @@ models:
       - name: subscription_status
         description: >
           Lower-cased status. The raw file mixes 'active', 'Active' and 'churned'.
-          [accepted_values: active, churned] WHY: int_accounts_rollup counts a subscription as
-          active only when status = 'active'. BREAKS: if casing cleanup regresses or a new value
-          such as 'paused' or 'trial' appears, those rows match neither branch, active MRR and
-          active seats in dim_account drop, and an account can be mislabelled 'churned' in
-          customer_status.
+          [accepted_values: active, churned] WHY: int_accounts_rollup only counts and sums MRR
+          where status = 'active'. BREAKS: if 'Active' or a new value slips through, those
+          subscriptions are not counted, so active_subscriptions and active_mrr in dim_account
+          come out lower than reality, and a paying account can be mislabelled 'churned'.
         data_tests:
           - accepted_values:
               values: ['active', 'churned']
@@ -121,9 +120,10 @@ models:
               field: account_id
       - name: opened_at
         description: >
-          [not_null] WHY: opened_at is the start of resolution_hours and the source of
-          opened_date. BREAKS: a NULL here gives a NULL resolution time and a ticket with no
-          date, so it vanishes from every time-series chart joined through dim_date.
+          [not_null] WHY: opened_at is when the ticket starts; resolution_hours and opened_date
+          are both built from it. BREAKS: a NULL ticket gets no opened_date, so it drops out of
+          every chart joined to dim_date, and with no resolution_hours the average resolution
+          time in fct_tickets comes out lower than reality.
         data_tests:
           - not_null
       - name: priority
