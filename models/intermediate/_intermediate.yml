@@ -1,0 +1,25 @@
+version: 2
+
+models:
+
+  - name: int_tickets_enriched
+    description: >
+      Grain: one row per ticket. Adds is_closed, resolution_hours, opened/closed dates and
+      priority_rank on top of stg_tickets.
+
+  - name: int_accounts_rollup
+    description: >
+      Grain: one row per account. Subscriptions and users are aggregated to account level
+      first, then LEFT JOINed onto accounts.
+    columns:
+      - name: account_id
+        description: >
+          [unique] WHY: after aggregating subscriptions and users, each account must appear
+          exactly once. BREAKS: if someone joins the raw subscription and user rows instead of
+          the aggregated ones, each account multiplies (2 subscriptions x 5 users = 10 rows), so
+          active_mrr, active_seats and user_count in dim_account come out inflated (fan-out).
+          This test catches it here, where the aggregation actually happens, and not in
+          dim_account: marts are only a lean final select with no big transformations, so the
+          fan-out must be caught in the layer that creates it.
+        data_tests:
+          - unique
