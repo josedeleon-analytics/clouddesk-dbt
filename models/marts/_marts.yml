@@ -18,9 +18,10 @@ models:
           - not_null
       - name: account_id
         description: >
-          [relationships -> dim_account] WHY: the star schema's main join.
-          BREAKS: an orphan fact row has no industry, region or customer_status, so
-          "tickets by industry" no longer adds up to total tickets.
+          [relationships -> dim_account] WHY: every ticket must belong to an account that
+          exists in dim_account. BREAKS: an orphan ticket (e.g. account_id 99) has no industry,
+          region or customer status, so it disappears from "tickets by industry" and the chart
+          no longer adds up to the total ticket KPI.
         data_tests:
           - relationships:
               to: ref('dim_account')
@@ -46,9 +47,11 @@ models:
     columns:
       - name: account_id
         description: >
-          [unique] [not_null] WHY: the primary key fct_tickets joins to.
-          BREAKS: a duplicate key fans out the join and double-counts that account's tickets
-          in every dashboard.
+          [unique] WHY: each account must appear exactly once in dim_account.
+          BREAKS: a duplicated account inflates the customer count, and every ticket joined to
+          it is counted twice (fan-out) in fct_tickets reports.
+          [not_null] BREAKS: an account with no id cannot be joined, so its tickets lose all
+          account context.
         data_tests:
           - unique
           - not_null
