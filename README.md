@@ -25,9 +25,9 @@ stg_subscriptions --> snap_subscriptions  (SCD Type 2 snapshot)
 2. Run, in this order:
    ```
    dbt seed        # loads the 4 CSVs into <your_schema>_raw
-   dbt snapshot    # builds snap_subscriptions (needed by one custom test)
    dbt run         # builds staging views, intermediate views, mart tables
-   dbt test        # runs all tests
+   dbt snapshot    # builds snap_subscriptions (reads stg_subscriptions, so it runs AFTER dbt run)
+   dbt test        # runs all tests (one test reads the snapshot, so it runs LAST)
    ```
    Or simply `dbt build`, which does all of the above in DAG order.
 3. Take the two required screenshots: the `dbt run` result and the `dbt test` result.
