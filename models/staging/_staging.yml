@@ -1,0 +1,147 @@
+version: 2
+
+# Annotation format used on every tested column:
+#   WHY    = why this check matters for the CloudDesk data
+#   BREAKS = what goes wrong downstream if it fails
+
+models:
+
+  - name: stg_accounts
+    description: "Cleaned accounts. Grain: one row per account. Missing industry labelled 'Unknown'; region code 'NA' expanded to 'North America'."
+    columns:
+      - name: account_id
+        description: >
+          [unique] WHY: each account must appear exactly once; subscriptions, users and tickets
+          all link to it. BREAKS: if an account is duplicated, every subscription, user and
+          ticket joined to it is counted twice (fan-out), so dim_account shows more customers
+          than we really have and tickets per account are doubled.
+          [not_null] BREAKS: an account with no id cannot be linked to anything, so its data
+          goes missing from every count, sum and average by industry or region.
+        data_tests:
+          - unique
+          - not_null
+      - name: region
+        description: >
+          [accepted_values: North America, EMEA, LATAM, APAC] WHY: the raw value 'NA' means
+          North America, not a missing value. At first sight 'NA' can be read as 'N/A' (an
+          error), and many loaders silently turn the text 'NA' into NULL. Checking with the
+          business side or the documentation is what tells 'NA' (North America) apart from
+          'N/A'. 'Unknown' is deliberately not accepted: every company has a region where it is
+          physically or financially based, and every account here has one, so an 'Unknown' can
+          only mean 'NA' was lost on load.
+          BREAKS: the 17 North American accounts (28%) would land in 'Unknown' and disappear
+          from "tickets by region" in fct_tickets joined to dim_account, so the region totals
+          come out lower than reality with no error.
+        data_tests:
+          - accepted_values:
+              values: ['North America', 'EMEA', 'LATAM', 'APAC']
+
+  - name: stg_subscriptions
+    description: >
+      Cleaned subscriptions. Grain: one row per subscription.
+      mrr_amount is NULL where the source held the 99999 placeholder (17 of 70 rows);
+      is_mrr_placeholder marks those rows.
+    columns:
+      - name: subscription_id
+        description: >
+          [unique] WHY: each subscription must appear exactly once; it is the unique_key the
+          snapshot uses to compare today's row with yesterday's. BREAKS: if an id repeats, the
+          snapshot compares two different subscriptions as if they were the same one (like two
+          people identified only by the same name), so it records plan changes that never
+          happened and leaves two "current" rows, doubling that subscription's MRR.
+          [not_null] BREAKS: a subscription with no id cannot be matched by the snapshot, so
+          its history is never tracked.
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        description: >
+          [relationships -> stg_accounts] WHY: every subscription must be linked to an account
+          that exists. BREAKS: an orphan subscription is lost in int_accounts_rollup, so its MRR
+          and seats never reach dim_account and active_mrr comes out lower than reality.
+        data_tests:
+          - relationships:
+              to: ref('stg_accounts')
+              field: account_id
+      - name: subscription_status
+        description: >
+          Lower-cased status. The raw file mixes 'active', 'Active' and 'churned'.
+          [accepted_values: active, churned] WHY: int_accounts_rollup only counts and sums MRR
+          where status = 'active'. BREAKS: if 'Active' or a new value slips through, those
+          subscriptions are not counted, so active_subscriptions and active_mrr in dim_account
+          come out lower than reality, and a paying account can be mislabelled 'churned'.
+        data_tests:
+          - accepted_values:
+              values: ['active', 'churned']
+
+  - name: stg_users
+    description: "Cleaned users. Grain: one row per user. Role and email lower-cased."
+    columns:
+      - name: user_id
+        description: >
+          [unique] WHY: each user must appear exactly once. BREAKS: a duplicated user is counted
+          twice, so user_count and admin_count in dim_account come out higher than reality.
+        data_tests:
+          - unique
+      - name: user_role
+        description: >
+          [accepted_values: admin, member, viewer] WHY: the raw file mixes 'admin' and 'Admin',
+          and admin_count in dim_account only counts role = 'admin'. BREAKS: same problem as
+          'Active' vs 'active': an uncleaned 'Admin' is not counted, so admin_count comes out
+          about half of the real number; a new unexpected role would also be left out.
+        data_tests:
+          - accepted_values:
+              values: ['admin', 'member', 'viewer']
+
+  - name: stg_tickets
+    description: >
+      Cleaned tickets. Grain: one row per ticket.
+      closed_at is intentionally NULL for open tickets (170 of 600), so it has NO not_null test.
+    columns:
+      - name: ticket_id
+        description: >
+          [unique] WHY: each ticket must appear exactly once. BREAKS: a duplicated ticket is
+          counted twice in ticket volume and its resolution time weighs double in the SLA
+          average.
+          [not_null] BREAKS: a ticket with no id cannot be traced back to the support system,
+          so it becomes a missing data point when someone investigates an outlier.
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        description: >
+          [relationships -> stg_accounts] WHY: every ticket must be linked to an account that
+          exists. BREAKS: an orphan ticket still counts in the total, but it is lost from every
+          view by account, industry or region, so those charts no longer add up to the total
+          ticket KPI.
+        data_tests:
+          - relationships:
+              to: ref('stg_accounts')
+              field: account_id
+      - name: opened_at
+        description: >
+          [not_null] WHY: opened_at is when the ticket starts; resolution_hours and opened_date
+          are both built from it. BREAKS: a NULL ticket gets no opened_date, so it drops out of
+          every chart joined to dim_date, and with no resolution_hours the average resolution
+          time in fct_tickets comes out lower than reality.
+        data_tests:
+          - not_null
+      - name: priority
+        description: >
+          [accepted_values: low, medium, high, urgent] WHY: the raw file mixes 'High', 'high'
+          and 'URGENT'. BREAKS: same problem as 'Active' vs 'active': 'High' and 'high' would
+          show up as two separate bars, so high-priority volume is split and looks smaller than
+          it really is, and an unknown value gets no priority_rank and sinks to the bottom of
+          escalation lists.
+        data_tests:
+          - accepted_values:
+              values: ['low', 'medium', 'high', 'urgent']
+      - name: ticket_status
+        description: >
+          [accepted_values: open, closed, resolved] WHY: the raw file mixes 'closed' and
+          'Closed', and is_closed is TRUE only for 'closed' or 'resolved'. BREAKS: an uncleaned
+          'Closed' is treated as open, so the open-ticket backlog comes out higher than reality
+          and those tickets drop out of the average resolution time.
+        data_tests:
+          - accepted_values:
+              values: ['open', 'closed', 'resolved']
