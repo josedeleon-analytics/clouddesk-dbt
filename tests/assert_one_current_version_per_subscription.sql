@@ -1,11 +1,12 @@
--- Rule: in an SCD Type 2 snapshot, each subscription has exactly ONE current
--- row (dbt_valid_to IS NULL).
+-- Rule: in the SCD Type 2 snapshot, each subscription has exactly ONE current row
+-- (dbt_valid_to IS NULL).
 --
--- Why it matters: any query for "the plan this subscription is on today"
--- filters on dbt_valid_to IS NULL. Two current rows would double that
--- subscription's MRR and seats in every current-state report built on the
--- snapshot. This breaks if the unique_key is wrong or if the source ever
--- delivers the same subscription_id twice.
+-- WHY: any "which plan is this subscription on today" query filters on
+-- dbt_valid_to IS NULL, so there can only be one answer per subscription.
+--
+-- BREAKS: if the unique_key repeats (like two people identified only by the same
+-- name), the snapshot leaves two current rows, so that subscription's MRR and seats
+-- are counted twice in every current-state report built on the snapshot.
 -- Returns failing rows; zero rows = pass.
 
 select

@@ -2,15 +2,17 @@
 
 -- Business rule: an account cannot raise a support ticket before it signed up.
 --
--- Why it matters: "tickets in the first 90 days after signup" (onboarding
--- health) is calculated from fct_tickets.opened_date minus
--- dim_account.signup_date. A ticket dated before signup produces a negative
--- tenure and lands in the wrong onboarding bucket. It also signals a wrong
--- account_id on the ticket or a wrong signup_date on the account.
+-- WHY: opened_date and signup_date are two sources that must agree in order: you
+-- cannot be a customer asking for help before you are a customer (same idea as the
+-- stopwatch: it cannot stop before it starts).
 --
--- Severity = warn: profiling found 6 such tickets in this extract. They are
--- real source defects to report upstream, not something the pipeline should
--- hide, so the test flags them on every run without blocking the build.
+-- BREAKS: a ticket dated before signup gives a negative customer age, so it lands
+-- in the wrong onboarding bucket ("tickets in the first 90 days"). It also means the
+-- ticket has the wrong account_id or the account has the wrong signup_date.
+--
+-- Severity = warn: profiling found 6 such tickets in this extract. They are real
+-- source defects to report upstream, not something to hide, so the test flags them
+-- on every run without blocking the build.
 -- Returns failing rows; zero rows = pass.
 
 select
