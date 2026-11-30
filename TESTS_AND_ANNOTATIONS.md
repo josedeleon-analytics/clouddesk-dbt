@@ -8,11 +8,11 @@ aggregated model. The same annotations live in the `.yml` files next to each tes
 
 | Type | Test | Why it matters here | What breaks downstream if it fails |
 |---|---|---|---|
-| unique | `dim_account.account_id` | Primary key that `fct_tickets` joins to | Join fans out; that account's tickets are double-counted in every dashboard |
-| not_null | `stg_tickets.opened_at` | Start of `resolution_hours` and source of `opened_date` | Ticket gets NULL resolution time and no date, so it vanishes from every time-series chart via `dim_date` |
-| accepted_values | `stg_subscriptions.subscription_status` in (active, churned) | Raw mixes `active`/`Active`; rollup only counts `= 'active'` | Active MRR and seats in `dim_account` drop; accounts mislabelled `churned` |
-| relationships | `fct_tickets.account_id` -> `dim_account.account_id` | Main star-schema join | Orphan tickets lose industry/region; "tickets by industry" stops adding up to total tickets |
-| custom SQL | `assert_ticket_closure_is_consistent` | Status and `closed_at` must agree; `closed_at >= opened_at` | `resolution_hours` (SLA metric) loses closed tickets, counts reopened ones as resolved, or gets negative durations that make support look faster |
+| unique | `dim_account.account_id` | Each account must appear exactly once | Customer count is inflated, and every ticket joined to a duplicated account is counted twice (fan-out) |
+| not_null | `stg_tickets.opened_at` | The ticket's start; `resolution_hours` and `opened_date` are built from it | Ticket drops out of every chart joined to `dim_date`, and the average resolution time comes out lower than reality |
+| accepted_values | `stg_subscriptions.subscription_status` in (active, churned) | `int_accounts_rollup` only counts and sums MRR where status = 'active' | `active_subscriptions` and `active_mrr` in `dim_account` come out lower; a paying account can be labelled `churned` |
+| relationships | `fct_tickets.account_id` -> `dim_account.account_id` | Every ticket must belong to an account that exists | Orphan ticket has no industry/region/status, so "tickets by industry" no longer adds up to the total ticket KPI |
+| custom SQL | `assert_ticket_closure_is_consistent` | Status and `closed_at` are two sources of the same truth (stopwatch logic) | Closed-without-end drops out, reopened tickets count as resolved, negative durations appear; the SLA looks better than reality and can lead to under-staffing |
 
 ## Full inventory
 
