@@ -1,0 +1,80 @@
+version: 2
+
+models:
+
+  - name: fct_tickets
+    description: >
+      Grain: one row per support ticket. Measures: ticket_count, resolution_hours
+      (closed tickets only; average it for SLA, do not sum it across open tickets).
+      Joins to dim_account on account_id and to dim_date on opened_date.
+    columns:
+      - name: ticket_id
+        description: >
+          [unique] [not_null] WHY: fct_tickets must have exactly one row per ticket.
+          BREAKS: a duplicated ticket doubles ticket_count and weighs double in the average
+          resolution time; a ticket with no id cannot be traced or counted reliably.
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        description: >
+          [relationships -> dim_account] WHY: every ticket must belong to an account that
+          exists in dim_account. BREAKS: an orphan ticket (e.g. account_id 99) has no industry,
+          region or customer status, so it disappears from "tickets by industry" and the chart
+          no longer adds up to the total ticket KPI.
+        data_tests:
+          - relationships:
+              to: ref('dim_account')
+              field: account_id
+      - name: opened_date
+        description: >
+          [not_null] [relationships -> dim_date] WHY: opened_date links each ticket to dim_date,
+          so every ticket needs a date and every date must exist in dim_date. BREAKS: a ticket
+          with no date, or with a date missing from dim_date, drops out of every monthly or
+          quarterly chart, so the time-series totals come out lower than the real ticket count.
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: closed_at
+        description: >
+          NULL for open tickets by design. Deliberately NOT tested with not_null: that test
+          would fail on all 170 open tickets and push someone to "fix" valid data.
+          Consistency with ticket_status is checked by assert_ticket_closure_is_consistent.
+
+  - name: dim_account
+    description: "Grain: one row per account, current state. Type 1 attributes."
+    columns:
+      - name: account_id
+        description: >
+          [unique] WHY: each account must appear exactly once in dim_account.
+          BREAKS: a duplicated account inflates the customer count, and every ticket joined to
+          it is counted twice (fan-out) in fct_tickets reports.
+          [not_null] BREAKS: an account with no id cannot be joined, so its tickets lose all
+          account context.
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_status
+        description: >
+          [not_null] [accepted_values: active, churned, no_subscription] WHY: this is how we
+          split tickets between paying and churned customers. BREAKS: if the logic in
+          int_accounts_rollup returns an unexpected value or NULL, those accounts fall outside
+          every segment filter and their tickets go missing from the segmented view.
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ['active', 'churned', 'no_subscription']
+
+  - name: dim_date
+    description: "Grain: one row per calendar date on which a ticket was opened or closed."
+    columns:
+      - name: date_day
+        description: >
+          [unique] [not_null] WHY: each date must appear exactly once; fct_tickets joins to it.
+          BREAKS: a duplicated date doubles every ticket opened that day in the time-series
+          charts (fan-out on dates); a NULL date cannot be joined at all.
+        data_tests:
+          - unique
+          - not_null
